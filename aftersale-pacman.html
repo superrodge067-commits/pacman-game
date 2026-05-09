@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>找客服售后 看看行不行</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+      background: #120018;
+    }
+    #c {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    #ui {
+      position: fixed;
+      left: 0;
+      right: 0;
+      top: 0;
+      padding: clamp(10px, 3vw, 20px);
+      pointer-events: none;
+      z-index: 2;
+      text-align: center;
+    }
+    #ui h1 {
+      font-size: clamp(0.95rem, 4.2vw, 1.65rem);
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      line-height: 1.35;
+      background: linear-gradient(92deg, #fff200 0%, #ff00aa 35%, #00d4ff 70%, #fff200 100%);
+      background-size: 200% auto;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 0 12px rgba(255, 0, 170, 0.55)) drop-shadow(0 3px 0 #000);
+      animation: hueShift 6s linear infinite;
+    }
+    @keyframes hueShift {
+      to { background-position: 200% center; }
+    }
+    @supports not (background-clip: text) {
+      #ui h1 { color: #ff2d95; }
+    }
+    #ui .sub {
+      margin-top: 8px;
+      font-size: clamp(0.7rem, 2.8vw, 0.95rem);
+      font-weight: 800;
+      color: #fff;
+      text-shadow:
+        0 0 10px #00d4ff,
+        0 0 20px #ff00aa,
+        0 2px 0 #000;
+    }
+    #ui .hud {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px 18px;
+      font-size: clamp(0.75rem, 2.5vw, 0.95rem);
+      font-weight: 800;
+      color: #fff200;
+      text-shadow: 0 0 8px #ff00aa, 0 2px 4px #000;
+    }
+    #ui .hud span { pointer-events: none; }
+    #msg {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 4;
+      padding: 22px 28px;
+      max-width: 92vw;
+      border-radius: 18px;
+      border: 3px solid #000;
+      background: linear-gradient(145deg, rgba(255, 0, 170, 0.92), rgba(0, 100, 255, 0.88));
+      color: #fff;
+      font-weight: 900;
+      font-size: clamp(1rem, 4vw, 1.35rem);
+      text-align: center;
+      box-shadow: 0 0 40px #ff00aa, 0 12px 0 #000;
+      display: none;
+      pointer-events: auto;
+    }
+    #msg.show { display: block; }
+    #msg button {
+      margin-top: 16px;
+      padding: 12px 22px;
+      font-size: 1rem;
+      font-weight: 900;
+      border: 3px solid #000;
+      border-radius: 12px;
+      cursor: pointer;
+      background: linear-gradient(180deg, #fff200, #ffaa00);
+      color: #1a0020;
+      box-shadow: 0 4px 0 #000;
+    }
+    #msg button:active { transform: translateY(3px); box-shadow: 0 1px 0 #000; }
+    #hint {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 12px;
+      text-align: center;
+      font-size: clamp(0.65rem, 2.4vw, 0.85rem);
+      font-weight: 700;
+      color: #a5f3fc;
+      text-shadow: 0 0 10px #00d4ff;
+      pointer-events: none;
+      z-index: 2;
+    }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <h1>找客服售后<br />看看行不行</h1>
+    <p class="sub">多巴胺售后大厅 · 你是大手柄 · 吃光散落小手柄 · 躲开凶柄</p>
+    <div class="hud">
+      <span>小手柄 <b id="pellets">0</b></span>
+      <span>进度 <b id="pct">0%</b></span>
+    </div>
+  </div>
+  <p id="hint">W A S D / 方向键：大手柄移动吃小手柄 · 屏幕下半区滑动同效</p>
+  <div id="msg">
+    <div id="msgText"></div>
+    <button type="button" id="btnAgain">再售后一次</button>
+  </div>
+  <canvas id="c"></canvas>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+(function () {
+  "use strict";
+
+  const canvas = document.getElementById("c");
+  const pelletsEl = document.getElementById("pellets");
+  const pctEl = document.getElementById("pct");
+  const msg = document.getElementById("msg");
+  const msgText = document.getElementById("msgText");
+  const btnAgain = document.getElementById("btnAgain");
+
+  /** 多巴胺配色 */
+  const C = {
+    floor: 0xff2d95,
+    wallBlue: 0x2244ff,
+    wallPink: 0xff4fb8,
+  };
+
+  function plastic(hex, emissive = 0.12, rough = 0.32, metal = 0.14) {
+    return new THREE.MeshStandardMaterial({
+      color: hex,
+      emissive: hex,
+      emissiveIntensity: emissive,
+      roughness: rough,
+      metalness: metal,
+    });
+  }
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1a0528);
+  scene.fog = new THREE.Fog(0x1a0528, 18, 55);
+
+  const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 200);
+  camera.position.set(0, 11, 16);
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+
+  function resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  const hemi = new THREE.HemisphereLight(0xff9fe5, 0x2244ff, 0.85);
+  scene.add(hemi);
+  const dir = new THREE.DirectionalLight(0xffffff, 1.35);
+  dir.position.set(-8, 22, 10);
+  dir.castShadow = true;
+  dir.shadow.mapSize.set(2048, 2048);
+  dir.shadow.camera.near = 2;
+  dir.shadow.camera.far = 60;
+  dir.shadow.camera.left = -22;
+  dir.shadow.camera.right = 22;
+  dir.shadow.camera.top = 22;
+  dir.shadow.camera.bottom = -22;
+  scene.add(dir);
+  const rim = new THREE.PointLight(0x00d4ff, 1.2, 40, 2);
+  rim.position.set(10, 8, -6);
+  scene.add(rim);
+  const warm = new THREE.PointLight(0xff00aa, 0.9, 35, 2);
+  warm.position.set(-8, 5, 8);
+  scene.add(warm);
+
+  const floorGeo = new THREE.PlaneGeometry(48, 48);
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: C.floor,
+    roughness: 0.35,
+    metalness: 0.05,
+    emissive: 0xff0088,
+    emissiveIntensity: 0.18,
+  });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  const wallMatBlue = new THREE.MeshStandardMaterial({
+    color: C.wallBlue,
+    roughness: 0.42,
+    metalness: 0.12,
+    emissive: 0x1133ff,
+    emissiveIntensity: 0.22,
+  });
+  const wallMatPink = new THREE.MeshStandardMaterial({
+    color: C.wallPink,
+    roughness: 0.38,
+    metalness: 0.06,
+    emissive: 0xff1493,
+    emissiveIntensity: 0.2,
+  });
+
+  const wallL = new THREE.Mesh(new THREE.PlaneGeometry(48, 24), wallMatBlue);
+  wallL.position.set(-24, 12, 0);
+  wallL.rotation.y = Math.PI / 2;
+  wallL.receiveShadow = true;
+  scene.add(wallL);
+
+  const wallR = new THREE.Mesh(new THREE.PlaneGeometry(48, 24), wallMatPink);
+  wallR.position.set(0, 12, -24);
+  wallR.receiveShadow = true;
+  scene.add(wallR);
+
+  function makeDecalTextMesh(text, size, color, x, z, rotY) {
+    const cnv = document.createElement("canvas");
+    cnv.width = 1024;
+    cnv.height = 256;
+    const g = cnv.getContext("2d");
+    g.fillStyle = "#000000";
+    g.fillRect(0, 0, cnv.width, cnv.height);
+    g.font = "900 120px Segoe UI, Microsoft YaHei, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineWidth = 14;
+    g.strokeStyle = "#000";
+    g.fillStyle = color;
+    g.strokeText(text, cnv.width / 2, cnv.height / 2);
+    g.fillText(text, cnv.width / 2, cnv.height / 2);
+    const tex = new THREE.CanvasTexture(cnv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size * 0.25), mat);
+    mesh.position.set(x, 0.06, z);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = rotY || 0;
+    return mesh;
+  }
+
+  floor.add(makeDecalTextMesh("散落小手柄", 14, "#ffffff", -6, 4, -0.08));
+  floor.add(makeDecalTextMesh("BIG EATS SMALL", 12, "#fff200", 5, -6, 0.12));
+
+  /** 金色大手柄（玩家） */
+  function makeBigPlayerHandle() {
+    const g = new THREE.Group();
+    const shell = 0xffd60a;
+    const dark = 0x1e1e28;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.52, 1.02, 2, 1, 2), plastic(shell, 0.22));
+    body.position.set(0, 0.52, 0);
+    body.castShadow = true;
+    g.add(body);
+    const lg = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.42, 0.92), plastic(dark, 0.04));
+    lg.position.set(-1.22, 0.4, 0);
+    lg.castShadow = true;
+    g.add(lg);
+    const rg = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.42, 0.92), plastic(dark, 0.04));
+    rg.position.set(1.22, 0.4, 0);
+    rg.castShadow = true;
+    g.add(rg);
+    const ring = new THREE.TorusGeometry(0.24, 0.05, 10, 20);
+    const sBase = plastic(0x2a2a38, 0.06);
+    const s1 = new THREE.Mesh(ring, sBase);
+    s1.rotation.x = Math.PI / 2;
+    s1.position.set(-0.5, 0.58, 0.16);
+    s1.castShadow = true;
+    g.add(s1);
+    const cap1 = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.06, 14), plastic(0x3a3a4a, 0.03));
+    cap1.rotation.x = Math.PI / 2;
+    cap1.position.set(-0.5, 0.64, 0.16);
+    g.add(cap1);
+    const s2 = new THREE.Mesh(ring, sBase);
+    s2.rotation.x = Math.PI / 2;
+    s2.position.set(0.52, 0.58, -0.1);
+    s2.castShadow = true;
+    g.add(s2);
+    const cap2 = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.06, 14), plastic(0x3a3a4a, 0.03));
+    cap2.rotation.x = Math.PI / 2;
+    cap2.position.set(0.52, 0.64, -0.1);
+    g.add(cap2);
+    const dMat = plastic(0x4a4a5c, 0.02);
+    const dcx = -0.88;
+    const dcz = 0.2;
+    for (const [ox, oz] of [[0, 0.12], [0, -0.12], [0.12, 0], [-0.12, 0]]) {
+      const d = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.06, 0.15), dMat);
+      d.position.set(dcx + ox, 0.56, dcz + oz);
+      g.add(d);
+    }
+    const cols = [0x00ffaa, 0xff3355, 0x3399ff, 0xffee00];
+    const offs = [[0.1, 0.1], [0.1, -0.1], [-0.1, 0.1], [-0.1, -0.1]];
+    for (let i = 0; i < 4; i++) {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), plastic(cols[i], 0.35, 0.22, 0.2));
+      b.position.set(0.72 + offs[i][0] * 0.35, 0.56, 0.05 + offs[i][1] * 0.35);
+      g.add(b);
+    }
+    const bump = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.1, 0.14), plastic(0xaa00ff, 0.35, 0.28, 0.2));
+    bump.position.set(0, 0.88, -0.44);
+    g.add(bump);
+    return g;
+  }
+
+  /** 小手柄：7 种造型轮换 */
+  function makeSmallHandle(variant) {
+    const g = new THREE.Group();
+    const add = (geo, hex, p, r = 0.14) => {
+      const m = new THREE.Mesh(geo, plastic(hex, r));
+      m.position.copy(p);
+      m.castShadow = true;
+      g.add(m);
+      return m;
+    };
+    const s = 0.42;
+    switch (variant % 7) {
+      case 0: {
+        add(new THREE.BoxGeometry(0.85 * s, 0.22 * s, 0.42 * s), 0xff5cab, new THREE.Vector3(0, 0.14 * s, 0));
+        add(new THREE.CylinderGeometry(0.1 * s, 0.12 * s, 0.05 * s, 12), 0x333344, new THREE.Vector3(-0.22 * s, 0.24 * s, 0.1 * s));
+        add(new THREE.SphereGeometry(0.07 * s, 10, 8), 0xff2244, new THREE.Vector3(0.26 * s, 0.2 * s, 0), 0.25);
+        break;
+      }
+      case 1: {
+        add(new THREE.BoxGeometry(0.75 * s, 0.2 * s, 0.5 * s), 0x00e5cc, new THREE.Vector3(0, 0.12 * s, 0));
+        add(new THREE.SphereGeometry(0.14 * s, 12, 10), 0x44ff66, new THREE.Vector3(0.28 * s, 0.18 * s, 0.08 * s), 0.3);
+        add(new THREE.BoxGeometry(0.16 * s, 0.05 * s, 0.12 * s), 0x222222, new THREE.Vector3(-0.25 * s, 0.16 * s, 0.1 * s));
+        add(new THREE.BoxGeometry(0.16 * s, 0.05 * s, 0.12 * s), 0x222222, new THREE.Vector3(-0.25 * s, 0.16 * s, -0.1 * s));
+        break;
+      }
+      case 2: {
+        add(new THREE.BoxGeometry(0.7 * s, 0.18 * s, 0.38 * s), 0x8844ff, new THREE.Vector3(0, 0.1 * s, 0));
+        add(new THREE.CylinderGeometry(0.08 * s, 0.1 * s, 0.12 * s, 10), 0xff00ff, new THREE.Vector3(-0.18 * s, 0.22 * s, 0), 0.45);
+        add(new THREE.CylinderGeometry(0.08 * s, 0.1 * s, 0.12 * s, 10), 0x00ffff, new THREE.Vector3(0.2 * s, 0.22 * s, 0), 0.45);
+        break;
+      }
+      case 3: {
+        add(new THREE.BoxGeometry(0.55 * s, 0.16 * s, 0.28 * s), 0xcccccc, new THREE.Vector3(0, 0.1 * s, 0));
+        add(new THREE.BoxGeometry(0.14 * s, 0.04 * s, 0.14 * s), 0xff0000, new THREE.Vector3(0.12 * s, 0.14 * s, 0.06 * s), 0.2);
+        add(new THREE.BoxGeometry(0.14 * s, 0.04 * s, 0.14 * s), 0x000000, new THREE.Vector3(0.12 * s, 0.14 * s, -0.06 * s), 0.05);
+        break;
+      }
+      case 4: {
+        add(new THREE.BoxGeometry(1.1 * s, 0.2 * s, 0.35 * s), 0x8899aa, new THREE.Vector3(0, 0.12 * s, 0));
+        add(new THREE.SphereGeometry(0.11 * s, 10, 8), 0xffaa00, new THREE.Vector3(0, 0.22 * s, 0), 0.28);
+        break;
+      }
+      case 5: {
+        add(new THREE.BoxGeometry(0.72 * s, 0.2 * s, 0.48 * s), 0x2266ff, new THREE.Vector3(0, 0.12 * s, 0));
+        add(new THREE.OctahedronGeometry(0.09 * s), 0xffee00, new THREE.Vector3(0.22 * s, 0.2 * s, 0.1 * s), 0.32);
+        add(new THREE.OctahedronGeometry(0.09 * s), 0xff3366, new THREE.Vector3(0.22 * s, 0.2 * s, -0.1 * s), 0.32);
+        add(new THREE.OctahedronGeometry(0.09 * s), 0x00ffcc, new THREE.Vector3(-0.2 * s, 0.2 * s, 0), 0.32);
+        break;
+      }
+      default: {
+        add(new THREE.CylinderGeometry(0.22 * s, 0.24 * s, 0.12 * s, 18), 0xffffff, new THREE.Vector3(0, 0.12 * s, 0));
+        add(new THREE.CylinderGeometry(0.12 * s, 0.14 * s, 0.08 * s, 12), 0xff0044, new THREE.Vector3(0, 0.22 * s, 0), 0.3);
+        add(new THREE.BoxGeometry(0.35 * s, 0.08 * s, 0.2 * s), 0xff99cc, new THREE.Vector3(0, 0.08 * s, 0));
+        break;
+      }
+    }
+    return g;
+  }
+
+  /** 凶柄：4 种追击造型 */
+  function makeEnemyHandle(index) {
+    const g = new THREE.Group();
+    const add = (geo, hex, p, em = 0.2) => {
+      const m = new THREE.Mesh(geo, plastic(hex, em, 0.28, 0.18));
+      m.position.copy(p);
+      m.castShadow = true;
+      g.add(m);
+      return m;
+    };
+    const sc = 0.62;
+    switch (index % 4) {
+      case 0: {
+        add(new THREE.BoxGeometry(1.1 * sc, 0.35 * sc, 0.55 * sc), 0x991122, new THREE.Vector3(0, 0.28 * sc, 0));
+        add(new THREE.ConeGeometry(0.12 * sc, 0.22 * sc, 6), 0xff0044, new THREE.Vector3(-0.55 * sc, 0.5 * sc, 0.2 * sc), 0.4);
+        add(new THREE.ConeGeometry(0.12 * sc, 0.22 * sc, 6), 0xff0044, new THREE.Vector3(0.55 * sc, 0.5 * sc, 0.2 * sc), 0.4);
+        add(new THREE.SphereGeometry(0.1 * sc, 10, 8), 0xffff00, new THREE.Vector3(-0.25 * sc, 0.38 * sc, 0.32 * sc), 0.55);
+        add(new THREE.SphereGeometry(0.1 * sc, 10, 8), 0xffff00, new THREE.Vector3(0.25 * sc, 0.38 * sc, 0.32 * sc), 0.55);
+        break;
+      }
+      case 1: {
+        add(new THREE.BoxGeometry(0.95 * sc, 0.28 * sc, 0.75 * sc), 0x440066, new THREE.Vector3(0, 0.22 * sc, 0));
+        add(new THREE.BoxGeometry(0.35 * sc, 0.15 * sc, 0.2 * sc), 0xff00aa, new THREE.Vector3(-0.45 * sc, 0.32 * sc, -0.28 * sc), 0.45);
+        add(new THREE.BoxGeometry(0.35 * sc, 0.15 * sc, 0.2 * sc), 0xff00aa, new THREE.Vector3(0.45 * sc, 0.32 * sc, -0.28 * sc), 0.45);
+        add(new THREE.TetrahedronGeometry(0.18 * sc), 0x00ffee, new THREE.Vector3(0, 0.45 * sc, 0.25 * sc), 0.5);
+        break;
+      }
+      case 2: {
+        add(new THREE.BoxGeometry(1.2 * sc, 0.22 * sc, 0.4 * sc), 0x332211, new THREE.Vector3(0, 0.16 * sc, 0));
+        add(new THREE.CylinderGeometry(0.2 * sc, 0.22 * sc, 0.1 * sc, 16), 0xff6600, new THREE.Vector3(0, 0.32 * sc, 0), 0.35);
+        add(new THREE.BoxGeometry(0.5 * sc, 0.12 * sc, 0.35 * sc), 0xff0000, new THREE.Vector3(0, 0.38 * sc, 0.22 * sc), 0.3);
+        break;
+      }
+      default: {
+        add(new THREE.BoxGeometry(0.85 * sc, 0.4 * sc, 0.5 * sc), 0x003344, new THREE.Vector3(0, 0.26 * sc, 0));
+        add(new THREE.TorusGeometry(0.15 * sc, 0.04 * sc, 8, 16), 0xff0033, new THREE.Vector3(-0.28 * sc, 0.42 * sc, 0.12 * sc), 0.5);
+        add(new THREE.TorusGeometry(0.15 * sc, 0.04 * sc, 8, 16), 0xff0033, new THREE.Vector3(0.28 * sc, 0.42 * sc, 0.12 * sc), 0.5);
+        add(new THREE.BoxGeometry(0.25 * sc, 0.08 * sc, 0.35 * sc), 0x00ff99, new THREE.Vector3(0, 0.48 * sc, -0.15 * sc), 0.35);
+        break;
+      }
+    }
+    return g;
+  }
+
+  const pacGroup = makeBigPlayerHandle();
+  pacGroup.position.set(0, 0.02, 8);
+  scene.add(pacGroup);
+
+  const ghostData = [];
+  const gx = 10;
+  for (let i = 0; i < 4; i++) {
+    const gh = makeEnemyHandle(i);
+    gh.scale.setScalar(0.78);
+    gh.position.set(gx + i * 0.2, 0.02, -10 - i * 1.05);
+    scene.add(gh);
+    ghostData.push({
+      mesh: gh,
+      phase: i * 0.9,
+      speed: 2.2 + i * 0.32,
+    });
+  }
+
+  const pellets = [];
+  const bounds = 20;
+  let guard = 0;
+  let v = 0;
+  while (pellets.length < 44 && guard++ < 400) {
+    const small = makeSmallHandle(v++);
+    small.scale.setScalar(0.95);
+    const x = (Math.random() - 0.5) * bounds * 1.8;
+    const z = (Math.random() - 0.5) * bounds * 1.8;
+    if (Math.abs(x - gx) < 3.2 && z < -3.5) continue;
+    if (Math.hypot(x, z - 8) < 2.6) continue;
+    small.position.set(x, 0.02, z);
+    scene.add(small);
+    pellets.push({ mesh: small, alive: true });
+  }
+
+  let totalPellets = pellets.length;
+  let remaining = totalPellets;
+
+  const keys = { w: false, a: false, s: false, d: false, ArrowUp: false, ArrowLeft: false, ArrowDown: false, ArrowRight: false };
+  function setKeyFromEvent(e, down) {
+    const k = e.key;
+    if (k === "w" || k === "W") keys.w = down;
+    else if (k === "a" || k === "A") keys.a = down;
+    else if (k === "s" || k === "S") keys.s = down;
+    else if (k === "d" || k === "D") keys.d = down;
+    else if (k === "ArrowUp") keys.ArrowUp = down;
+    else if (k === "ArrowDown") keys.ArrowDown = down;
+    else if (k === "ArrowLeft") keys.ArrowLeft = down;
+    else if (k === "ArrowRight") keys.ArrowRight = down;
+  }
+  window.addEventListener("keydown", (e) => setKeyFromEvent(e, true));
+  window.addEventListener("keyup", (e) => setKeyFromEvent(e, false));
+
+  let touchVx = 0;
+  let touchVz = 0;
+  canvas.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length !== 1) return;
+      touchVx = 0;
+      touchVz = 0;
+    },
+    { passive: true }
+  );
+  canvas.addEventListener(
+    "touchmove",
+    (e) => {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const nx = (t.clientX / window.innerWidth - 0.5) * 2;
+      const ny = (t.clientY / window.innerHeight - 0.5) * 2;
+      if (t.clientY > window.innerHeight * 0.42) {
+        touchVx = nx;
+        touchVz = ny;
+      }
+    },
+    { passive: true }
+  );
+  canvas.addEventListener("touchend", () => {
+    touchVx = 0;
+    touchVz = 0;
+  });
+
+  let state = "play";
+  let bobT = 0;
+
+  function setHud() {
+    pelletsEl.textContent = String(remaining);
+    const p = totalPellets ? Math.round(((totalPellets - remaining) / totalPellets) * 100) : 100;
+    pctEl.textContent = p + "%";
+  }
+  setHud();
+
+  function showEnd(win) {
+    state = "end";
+    msgText.innerHTML = win
+      ? "<b>行！</b><br />小手柄全进肚，售后通道暂时通畅"
+      : "<b>不行…</b><br />被凶柄贴脸拦截，工单先缓一缓";
+    msg.classList.add("show");
+  }
+
+  btnAgain.addEventListener("click", () => {
+    location.reload();
+  });
+
+  const clock = new THREE.Clock();
+  const tmpV = new THREE.Vector3();
+
+  function loop() {
+    requestAnimationFrame(loop);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    bobT += dt * 5;
+
+    if (state === "play") {
+      let ix = 0;
+      let iz = 0;
+      if (keys.w || keys.ArrowUp) iz -= 1;
+      if (keys.s || keys.ArrowDown) iz += 1;
+      if (keys.a || keys.ArrowLeft) ix -= 1;
+      if (keys.d || keys.ArrowRight) ix += 1;
+      ix += touchVx * 1.2;
+      iz += touchVz * 1.2;
+      const len = Math.hypot(ix, iz) || 0;
+      const speed = 9;
+      if (len > 0.001) {
+        pacGroup.position.x += (ix / len) * speed * dt;
+        pacGroup.position.z += (iz / len) * speed * dt;
+        const ang = Math.atan2(ix, iz);
+        pacGroup.rotation.y = ang;
+      }
+
+      pacGroup.position.x = THREE.MathUtils.clamp(pacGroup.position.x, -bounds, bounds);
+      pacGroup.position.z = THREE.MathUtils.clamp(pacGroup.position.z, -bounds, bounds);
+      pacGroup.position.y = 0.02 + Math.sin(bobT) * 0.06;
+
+      for (const gd of ghostData) {
+        const gh = gd.mesh;
+        gd.phase += dt;
+        const wobble = Math.sin(gd.phase * 3) * 0.35;
+        gh.position.x += (pacGroup.position.x - gh.position.x) * gd.speed * 0.028 * dt * 60;
+        gh.position.z += (pacGroup.position.z - gh.position.z) * gd.speed * 0.024 * dt * 60;
+        gh.position.y = 0.02 + Math.abs(Math.sin(gd.phase * 5)) * 0.06;
+        gh.rotation.y = Math.atan2(pacGroup.position.x - gh.position.x, pacGroup.position.z - gh.position.z);
+        const ch1 = gh.children[1];
+        if (ch1) ch1.rotation.z = wobble * 0.12;
+        tmpV.set(pacGroup.position.x - gh.position.x, 0, pacGroup.position.z - gh.position.z);
+        if (tmpV.length() < 1.28) {
+          showEnd(false);
+        }
+      }
+
+      const eatR = 1.32;
+      for (const p of pellets) {
+        if (!p.alive) continue;
+        p.mesh.rotation.y += dt * 2.2;
+        p.mesh.rotation.z = Math.sin(bobT * 1.3 + p.mesh.position.x) * 0.08;
+        tmpV.set(pacGroup.position.x - p.mesh.position.x, 0, pacGroup.position.z - p.mesh.position.z);
+        if (tmpV.length() < eatR) {
+          p.alive = false;
+          p.mesh.visible = false;
+          remaining--;
+          setHud();
+          if (remaining <= 0) showEnd(true);
+        }
+      }
+    }
+
+    const targetCam = new THREE.Vector3(
+      pacGroup.position.x * 0.35,
+      11,
+      pacGroup.position.z + 14
+    );
+    camera.position.lerp(targetCam, 0.06);
+    camera.lookAt(pacGroup.position.x * 0.5, 0.55, pacGroup.position.z - 2);
+
+    renderer.render(scene, camera);
+  }
+  loop();
+})();
+  </script>
+</body>
+</html>
